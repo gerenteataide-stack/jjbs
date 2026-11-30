@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-html-link-for-pages -- o preview usa links nativos nas páginas públicas. */
 
+import PasswordField from "../password-field";
 import { useEffect, useState } from "react";
 import { formatWhatsapp } from "../../lib/masks";
 import { isInternalRole } from "../../lib/permissions";
@@ -834,42 +835,37 @@ export default function MyAccountPage() {
                   />
                 </label>
               )}
-              <label>
-                Senha
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={(event) =>
-                    updateField("password", event.target.value)
-                  }
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
-                  minLength={mode === "login" ? undefined : 6}
-                  maxLength={128}
-                  required
-                />
-              </label>
+              <PasswordField
+                key={mode}
+                label="Senha"
+                value={form.password}
+                onChange={(event) =>
+                  updateField("password", event.target.value)
+                }
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
+                minLength={mode === "login" ? undefined : 6}
+                maxLength={128}
+                required
+              />
               {mode === "login" && (
                 <a className="account-forgot-link" href="/esqueci-senha">
                   Esqueci minha senha
                 </a>
               )}
               {mode === "register" && (
-                <label>
-                  Confirme sua senha
-                  <input
-                    type="password"
-                    value={form.passwordConfirmation}
-                    onChange={(event) =>
-                      updateField("passwordConfirmation", event.target.value)
-                    }
-                    autoComplete="new-password"
-                    minLength={6}
-                    maxLength={128}
-                    required
-                  />
-                </label>
+                <PasswordField
+                  label="Confirme sua senha"
+                  value={form.passwordConfirmation}
+                  onChange={(event) =>
+                    updateField("passwordConfirmation", event.target.value)
+                  }
+                  autoComplete="new-password"
+                  minLength={6}
+                  maxLength={128}
+                  required
+                />
               )}
               <button
                 className="button button-gold account-submit"

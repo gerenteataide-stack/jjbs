@@ -1,5 +1,6 @@
 "use client";
 
+import PasswordField from "../password-field";
 import { useState } from "react";
 import Link from "next/link";
 import { PublicBrand } from "../public-settings";
@@ -97,30 +98,24 @@ export default function ResetPasswordPage() {
             </Link>
           ) : (
             <form onSubmit={submit}>
-              <label>
-                Nova senha
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  autoComplete="new-password"
-                  minLength={6}
-                  maxLength={128}
-                  required
-                />
-              </label>
-              <label>
-                Confirme a nova senha
-                <input
-                  type="password"
-                  value={confirmation}
-                  onChange={(event) => setConfirmation(event.target.value)}
-                  autoComplete="new-password"
-                  minLength={6}
-                  maxLength={128}
-                  required
-                />
-              </label>
+              <PasswordField
+                label="Nova senha"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete="new-password"
+                minLength={6}
+                maxLength={128}
+                required
+              />
+              <PasswordField
+                label="Confirme a nova senha"
+                value={confirmation}
+                onChange={(event) => setConfirmation(event.target.value)}
+                autoComplete="new-password"
+                minLength={6}
+                maxLength={128}
+                required
+              />
               <button
                 className="button button-gold account-submit"
                 type="submit"
