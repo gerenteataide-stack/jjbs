@@ -19,7 +19,7 @@ type ClientInput = {
   name: string;
   whatsapp: string;
   email: string | null;
-  birthDate: string | null;
+  birthDate: string;
   address: string | null;
   preferences: string | null;
   allergies: string | null;
@@ -69,11 +69,12 @@ function parseClient(value: unknown): ClientInput | null {
     (emailValue && !/^\S+@\S+\.\S+$/.test(emailValue))
   )
     return null;
-  if (
-    birthDate === undefined ||
-    (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate))
-  )
-    return null;
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || birthDate.startsWith("0000")) return null;
+  const parsedBirthDate = new Date(`${birthDate}T00:00:00Z`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" }).format(new Date());
+  if (!Number.isFinite(parsedBirthDate.getTime()) ||
+      parsedBirthDate.toISOString().slice(0, 10) !== birthDate ||
+      birthDate > today) return null;
   if ([address, preferences, allergies, notes].includes(undefined)) return null;
 
   return {
@@ -81,7 +82,7 @@ function parseClient(value: unknown): ClientInput | null {
     name,
     whatsapp,
     email: emailValue?.toLowerCase() ?? null,
-    birthDate: birthDate ?? null,
+    birthDate,
     address: address ?? null,
     preferences: preferences ?? null,
     allergies: allergies ?? null,
@@ -260,7 +261,7 @@ export async function POST(request: Request) {
     if (!input)
       return noStore(
         {
-          message: "Revise nome, WhatsApp e os demais dados da cliente.",
+          message: "Informe nome, WhatsApp e uma data de nascimento válida. Revise os demais dados da cliente.",
         },
         400,
       );
@@ -318,7 +319,7 @@ export async function PATCH(request: Request) {
       );
     const input = parseClient(await request.json());
     if (!input?.id)
-      return noStore({ message: "Revise os dados da cliente." }, 400);
+      return noStore({ message: "Revise os dados da cliente e informe uma data de nascimento válida." }, 400);
     const db = await getDb();
     const [current] = await db
       .select()

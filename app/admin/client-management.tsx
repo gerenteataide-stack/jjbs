@@ -278,9 +278,10 @@ export default function ClientManagement() {
               />
             </label>
             <label>
-              Data de nascimento
+              Data de nascimento (obrigatória)
               <input
                 type="date"
+                required
                 value={form.birthDate}
                 onChange={(event) =>
                   setForm((current) => ({
