@@ -2,14 +2,11 @@ import { and, asc, desc, eq, gte, notInArray } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import { appointmentServices, appointments, clients, serviceCategories, services } from "../../../../db/schema";
 import { requirePermission } from "../../../../lib/admin";
+import { birthdayDates, listClientBirthdays } from "../../../../lib/client-birthdays";
 import { permissionsForRole } from "../../../../lib/permissions";
 
 const cancelledStatuses = ["cancelled", "cancelled_by_client", "cancelled_by_salon"];
 const excludedAgendaStatuses = [...cancelledStatuses, "rescheduled"];
-
-function todayInFortaleza() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" }).format(new Date());
-}
 
 export async function GET(request: Request) {
   try {
@@ -17,8 +14,9 @@ export async function GET(request: Request) {
     if (!admin) return Response.json({ message: "Acesso restrito ao painel administrativo." }, { status: 403, headers: { "Cache-Control": "no-store" } });
 
     const db = await getDb();
-    const today = todayInFortaleza();
-    const [agenda, clientRows, serviceRows, categoryRows] = await Promise.all([
+    const dates = birthdayDates(new Date(), 7);
+    const today = dates[0];
+    const [agenda, clientRows, serviceRows, categoryRows, birthdays] = await Promise.all([
       db.select({
         id: appointments.id,
         professionalId: appointments.professionalId,
@@ -60,6 +58,7 @@ export async function GET(request: Request) {
         .orderBy(asc(serviceCategories.displayOrder), asc(services.name)),
       db.select({ id: serviceCategories.id, name: serviceCategories.name, active: serviceCategories.active })
         .from(serviceCategories).where(eq(serviceCategories.active, true)).orderBy(asc(serviceCategories.displayOrder)),
+      admin.role === "manager" ? listClientBirthdays(dates) : Promise.resolve([]),
     ]);
 
     const activeAgenda = agenda.filter((item) => !cancelledStatuses.includes(item.status) && item.status !== "rescheduled");
@@ -71,6 +70,7 @@ export async function GET(request: Request) {
     return Response.json({
       admin: { id: admin.id, name: admin.name, role: admin.role, permissions },
       today,
+      birthdays,
       stats: { todayCount: todayAgenda.length, pendingCount: pending.length, clientsCount: clientRows.length, estimatedCents: permissions.includes("finance") ? estimatedCents : 0 },
       appointments: agenda,
       clients: clientRows,

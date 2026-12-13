@@ -60,6 +60,7 @@ type Service = {
 type Overview = {
   admin: { id: string; name: string; role: string; permissions: Permission[] };
   today: string;
+  birthdays: { id: string; name: string; date: string }[];
   stats: {
     todayCount: number;
     pendingCount: number;
@@ -871,6 +872,24 @@ export default function AdminPage() {
                 </article>
               )}
             </section>}
+            {tab === "agenda" && data.admin.role === "manager" && (
+              <section id="aniversariantes" className="admin-panel" aria-labelledby="aniversariantes-titulo">
+                <div className="admin-panel-heading">
+                  <h2 id="aniversariantes-titulo">Aniversariantes</h2>
+                  <p>Hoje e nos próximos seis dias</p>
+                </div>
+                {data.birthdays.length ? (
+                  <ul>
+                    {data.birthdays.map(({ id, name, date }) => (
+                      <li key={id}>
+                        <time dateTime={date}>{date === data.today ? "Hoje" : date.slice(5).split("-").reverse().join("/")}</time>
+                        {" · "}{name}
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p>Nenhum aniversário cadastrado neste período.</p>}
+              </section>
+            )}
             <label className="mobile-module-select">Área do painel
               <select value={tab} onChange={event => setTab(event.target.value as typeof tab)}>
                 <option value="agenda">Agenda</option>
