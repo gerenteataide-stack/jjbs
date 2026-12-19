@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, ne, notInArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { getDb } from "../../../../db";
 import {
   appointmentServices,
@@ -152,6 +152,26 @@ export async function GET(request: Request) {
       );
     const db = await getDb();
     const today = localDateKey(new Date());
+    const month = new URL(request.url).searchParams.get("month") ?? today.slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+      return noStore({ message: "Selecione um mês válido." }, 400);
+    const weekStart = addDays(today, -6);
+    const paymentDate = sql<string>`to_char(${payments.paidAt} at time zone 'America/Fortaleza', 'YYYY-MM-DD')`;
+    const transactionMonth = sql<string>`substring(coalesce(${paymentDate}, ${appointments.appointmentDate}) from 1 for 7)`;
+    const matchingPayments = db.select({ id: payments.appointmentId })
+      .from(payments)
+      .innerJoin(appointments, eq(appointments.id, payments.appointmentId))
+      .where(and(ne(payments.status, "cancelled"), eq(transactionMonth, month)));
+    const [cashTotals] = await db.select({
+      totalCents: sql<number>`coalesce(sum(${payments.amountCents}), 0)`.mapWith(Number),
+      todayCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where ${paymentDate} = ${today}), 0)`.mapWith(Number),
+      weekCents: sql<number>`coalesce(sum(${payments.amountCents}) filter (where ${paymentDate} between ${weekStart} and ${today}), 0)`.mapWith(Number),
+    }).from(payments)
+      .innerJoin(appointments, eq(appointments.id, payments.appointmentId))
+      .where(and(
+        inArray(payments.status, [...receivedStatuses]),
+        notInArray(appointments.status, excludedAppointmentStatuses),
+      ));
     const [appointmentRows, scheduledAppointmentRows] = await Promise.all([
       db
         .select({
@@ -166,9 +186,14 @@ export async function GET(request: Request) {
         .from(appointments)
         .innerJoin(clients, eq(clients.id, appointments.clientId))
         .leftJoin(professionals, eq(professionals.id, appointments.professionalId))
-        .where(notInArray(appointments.status, excludedAppointmentStatuses))
-        .orderBy(desc(appointments.appointmentDate), desc(appointments.startTime))
-        .limit(500),
+        .where(and(
+          notInArray(appointments.status, excludedAppointmentStatuses),
+          or(
+            eq(sql<string>`substring(${appointments.appointmentDate} from 1 for 7)`, month),
+            inArray(appointments.id, matchingPayments),
+          ),
+        ))
+        .orderBy(desc(appointments.appointmentDate), desc(appointments.startTime)),
       db
         .select({
           id: appointments.id,
@@ -219,7 +244,6 @@ export async function GET(request: Request) {
           ne(payments.status, "cancelled"),
         ))
         .orderBy(desc(payments.createdAt))
-        .limit(3000)
         : Promise.resolve([]),
       appointmentIds.length
         ? db
@@ -284,19 +308,16 @@ export async function GET(request: Request) {
     const scheduledAppointments = scheduledAppointmentRows.map(enrichAppointment);
 
     const received = paymentRows.filter(
-      (row) => receivedStatuses.has(row.status) && row.paidAt,
+      (row) => receivedStatuses.has(row.status) && row.paidAt && localDateKey(row.paidAt).startsWith(month),
     );
-    const weekStart = addDays(today, -6);
-    const month = today.slice(0, 7);
-    const revenue = (predicate: (dateKey: string) => boolean) =>
-      received.reduce((sum, row) => {
-        const key = localDateKey(row.paidAt as Date);
-        return predicate(key) ? sum + row.amountCents : sum;
-      }, 0);
-    const discountsCents = paymentRows
+    const monthlyPayments = paymentRows.filter((row) => {
+      const date = row.paidAt ? localDateKey(row.paidAt) : appointmentMap.get(row.appointmentId)?.appointmentDate;
+      return date?.startsWith(month);
+    });
+    const discountsCents = monthlyPayments
       .filter((row) => row.status !== "refunded")
       .reduce((sum, row) => sum + row.discountCents, 0);
-    const pendingCents = enrichedAppointments.reduce(
+    const pendingCents = enrichedAppointments.filter((row) => row.appointmentDate.startsWith(month)).reduce(
       (sum, row) => sum + row.remainingCents,
       0,
     );
@@ -311,7 +332,7 @@ export async function GET(request: Request) {
         .sort((a, b) => b.amountCents - a.amountCents);
     };
 
-    const transactions = paymentRows.map((row) => {
+    const transactions = monthlyPayments.map((row) => {
       const appointment = appointmentMap.get(row.appointmentId);
       return {
         ...row,
@@ -324,12 +345,15 @@ export async function GET(request: Request) {
     });
     return noStore({
       methods: methodRows,
-      appointments: scheduledAppointments,
+      appointments: [...new Map(
+        [...scheduledAppointments, ...enrichedAppointments].map((row) => [row.id, row] as const),
+      ).values()],
       transactions,
       report: {
-        todayCents: revenue((key) => key === today),
-        weekCents: revenue((key) => key >= weekStart && key <= today),
-        monthCents: revenue((key) => key.startsWith(month)),
+        totalCents: cashTotals.totalCents,
+        todayCents: cashTotals.todayCents,
+        weekCents: cashTotals.weekCents,
+        monthCents: received.reduce((sum, row) => sum + row.amountCents, 0),
         pendingCents,
         discountsCents,
         byMethod: groupRevenue((row) => row.methodName ?? "Não informado"),

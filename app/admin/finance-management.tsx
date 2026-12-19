@@ -3,7 +3,7 @@
 /* eslint-disable react-hooks/set-state-in-effect -- o painel financeiro carrega dados protegidos após a autenticação. */
 
 import { revealEditor } from "../../lib/editor-navigation";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type Method = { id: string; name: string; active: boolean; displayOrder: number };
 type Appointment = {
@@ -45,6 +45,7 @@ type FinanceData = {
   appointments: Appointment[];
   transactions: Transaction[];
   report: {
+    totalCents: number;
     todayCents: number;
     weekCents: number;
     monthCents: number;
@@ -122,6 +123,11 @@ function dateTimeLocal(value: string | null) {
 
 export default function FinanceManagement() {
   const [data, setData] = useState<FinanceData | null>(null);
+  const [month, setMonth] = useState(() => new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Fortaleza", year: "numeric", month: "2-digit",
+  }).format(new Date()));
+  const requestId = useRef(0);
+  const [loadingMonth, setLoadingMonth] = useState(false);
   const [form, setForm] = useState<PaymentForm>(emptyForm);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -130,10 +136,16 @@ export default function FinanceManagement() {
   const [saving, setSaving] = useState(false);
 
   async function load() {
-    const response = await fetch("/api/admin/finance", { cache: "no-store" });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.message ?? "Falha ao carregar.");
-    setData(payload);
+    const id = ++requestId.current;
+    setLoadingMonth(true);
+    try {
+      const response = await fetch(`/api/admin/finance?month=${encodeURIComponent(month)}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message ?? "Falha ao carregar.");
+      if (requestId.current === id) setData(payload);
+    } finally {
+      if (requestId.current === id) setLoadingMonth(false);
+    }
   }
 
   useEffect(() => {
@@ -149,7 +161,7 @@ export default function FinanceManagement() {
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, []);
+  }, [month]);
 
   const visibleAppointments = useMemo(
     () => (data?.appointments ?? []).filter((item) => !excludedAppointmentStatuses.has(item.status)),
@@ -260,15 +272,29 @@ export default function FinanceManagement() {
         </div>
         <p>Sinais, saldos, descontos e formas de pagamento no mesmo histórico.</p>
       </div>
+      <div className="finance-filters">
+        <label>
+          Mês de referência
+          <input type="month" aria-label="Mês de referência" value={month}
+            onChange={(event) => {
+              if (event.target.value) {
+                setError("");
+                setMonth(event.target.value);
+              }
+            }} />
+        </label>
+        {loadingMonth && <small role="status">Atualizando período…</small>}
+      </div>
       {feedback && <p className="admin-feedback">{feedback}</p>}
       {error && <p className="admin-feedback error">{error}</p>}
 
       {data && (
         <>
           <div className="finance-stats">
+            <article><span>Saldo total</span><strong>{money(data.report.totalCents)}</strong><small>recebido em todo o histórico</small></article>
             <article><span>Hoje</span><strong>{money(data.report.todayCents)}</strong><small>recebido</small></article>
             <article><span>Últimos 7 dias</span><strong>{money(data.report.weekCents)}</strong><small>recebido</small></article>
-            <article><span>Este mês</span><strong>{money(data.report.monthCents)}</strong><small>recebido</small></article>
+            <article><span>Mês selecionado</span><strong>{money(data.report.monthCents)}</strong><small>recebido</small></article>
             <article><span>A receber</span><strong>{money(data.report.pendingCents)}</strong><small>saldo dos agendamentos</small></article>
             <article><span>Descontos</span><strong>{money(data.report.discountsCents)}</strong><small>concedidos</small></article>
           </div>
